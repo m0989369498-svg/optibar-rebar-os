@@ -1,18 +1,22 @@
 // ============================================================================
-// 簡繁切換 (zh-TW ↔ zh-CN) — 零侵入式
-// 做法：術語對照表(營造業詞彙，先做片語級替換) → OpenCC 字級繁轉簡，
-//       由 MutationObserver 對 #root 文字節點即時套用；React 重渲染的新節點
-//       也會被攔截轉換。切回繁體時從 WeakMap 還原原文。
+// 多語系 (zh-TW / zh-CN / en / ja) — 零侵入式
+// 做法：MutationObserver 對 #root 文字節點即時轉換；React 重渲染的新節點也會被
+//       攔截。切回繁體時從 WeakMap 還原原文。
+//   - zh-CN：營造術語對照表(片語級) → OpenCC 字級繁轉簡
+//   - en/ja：完整翻譯字典(精確片段比對) + 動態字串樣板規則 (translations.ts)
+//            無命中的片段優雅保留原文。
 // 為何不逐字串抽 i18n key：原型三畫面數百字串，觀察器方案零迴歸風險、
-// 一次覆蓋全部（含未來新增文案），且 OpenCC 是業界標準轉換器。
+// 一次覆蓋全部（含未來新增文案）。
 // ============================================================================
 import React, { createContext, useContext, useEffect, useState } from 'react'
 import * as OpenCC from 'opencc-js'
+import { translate, type DictLocale } from './translations'
 
-export type Locale = 'zh-TW' | 'zh-CN'
+export type Locale = 'zh-TW' | 'zh-CN' | 'en' | 'ja'
 const LS_KEY = 'optibar:locale'
+const LOCALES: Locale[] = ['zh-TW', 'zh-CN', 'en', 'ja']
 
-// 台灣營造術語 → 大陸慣用語（在繁體階段先替換，再交給 OpenCC 轉簡體字形）
+// 台灣營造術語 → 大陸慣用語（zh-CN 專用，在繁體階段先替換，再交給 OpenCC）
 const TERMS: [string, string][] = [
   ['母材', '定尺原材'],
   ['剩料', '餘料'],
@@ -26,12 +30,28 @@ const TERMS: [string, string][] = [
   ['專案', '項目'],
 ]
 
-let _conv: ((s: string) => string) | null = null
-function convertText(twText: string): string {
-  if (!_conv) _conv = OpenCC.Converter({ from: 'tw', to: 'cn' })
+const CJK_RE = /[一-鿿]/
+
+let _cnConv: ((s: string) => string) | null = null
+function toCn(twText: string): string {
+  if (!_cnConv) _cnConv = OpenCC.Converter({ from: 'tw', to: 'cn' })
   let s = twText
   for (const [from, to] of TERMS) s = s.split(from).join(to)
-  return _conv(s)
+  return _cnConv(s)
+}
+
+/** 依語系轉換一段文字（保留前後空白；無法翻譯時原樣返回） */
+function convertText(locale: Locale, twText: string): string {
+  if (locale === 'zh-TW') return twText
+  if (!CJK_RE.test(twText)) return twText
+  if (locale === 'zh-CN') return toCn(twText)
+  // en / ja：修剪後查字典 + 樣板規則
+  const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(twText)
+  const lead = m?.[1] ?? ''
+  const core = (m?.[2] ?? twText).replace(/\s+/g, ' ')
+  const trail = m?.[3] ?? ''
+  const hit = translate(locale as DictLocale, core)
+  return hit === null ? twText : lead + hit + trail
 }
 
 const originals = new WeakMap<Text, string>()
@@ -43,27 +63,38 @@ function walkTextNodes(root: Node, fn: (t: Text) => void) {
   while ((n = w.nextNode())) fn(n as Text)
 }
 
-function applyCn(root: Node) {
-  walkTextNodes(root, (t) => {
-    const cur = t.data
-    if (!cur.trim()) return
-    if (!originals.has(t)) originals.set(t, cur)
-    const converted = convertText(originals.get(t) ?? cur)
-    if (cur !== converted) t.data = converted
-  })
-  // placeholder 屬性 (搜尋框等)
+function convertNode(t: Text, locale: Locale) {
+  const cur = t.data
+  if (!cur.trim()) return
+  if (!originals.has(t)) originals.set(t, cur)
+  const converted = convertText(locale, originals.get(t) ?? cur)
+  if (cur !== converted) t.data = converted
+}
+
+function applyLocale(root: Node, locale: Locale) {
+  // TreeWalker 不含 root 本身 — React 常以「裸 Text 節點」新增內容，必須直接處理
+  if (root.nodeType === Node.TEXT_NODE) {
+    convertNode(root as Text, locale)
+    return
+  }
+  walkTextNodes(root, (t) => convertNode(t, locale))
   const scope = root instanceof Element || root instanceof Document ? root : null
   if (scope) {
     scope.querySelectorAll?.('[placeholder]').forEach((el) => {
       const cur = el.getAttribute('placeholder') ?? ''
       if (!origAttrs.has(el)) origAttrs.set(el, cur)
-      const converted = convertText(origAttrs.get(el) ?? cur)
+      const converted = convertText(locale, origAttrs.get(el) ?? cur)
       if (cur !== converted) el.setAttribute('placeholder', converted)
     })
   }
 }
 
 function restoreTw(root: Node) {
+  if (root.nodeType === Node.TEXT_NODE) {
+    const orig = originals.get(root as Text)
+    if (orig !== undefined && (root as Text).data !== orig) (root as Text).data = orig
+    return
+  }
   walkTextNodes(root, (t) => {
     const orig = originals.get(t)
     if (orig !== undefined && t.data !== orig) t.data = orig
@@ -82,10 +113,18 @@ interface LocaleCtx {
 const Ctx = createContext<LocaleCtx>({ locale: 'zh-TW', setLocale: () => {} })
 export const useLocale = () => useContext(Ctx)
 
+const HTML_LANG: Record<Locale, string> = {
+  'zh-TW': 'zh-Hant',
+  'zh-CN': 'zh-Hans',
+  en: 'en',
+  ja: 'ja',
+}
+
 export function LocaleProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocale] = useState<Locale>(() => {
     try {
-      return (localStorage.getItem(LS_KEY) as Locale) || 'zh-TW'
+      const saved = localStorage.getItem(LS_KEY) as Locale | null
+      return saved && LOCALES.includes(saved) ? saved : 'zh-TW'
     } catch {
       return 'zh-TW'
     }
@@ -97,27 +136,28 @@ export function LocaleProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* noop */
     }
+    document.documentElement.lang = HTML_LANG[locale]
     const root = document.getElementById('root')
     if (!root) return
 
     const origTitle = document.title
-    if (locale === 'zh-CN') {
-      applyCn(root)
-      document.title = convertText(origTitle)
+    if (locale !== 'zh-TW') {
+      applyLocale(root, locale)
+      document.title = convertText(locale, origTitle)
       const obs = new MutationObserver((muts) => {
         for (const m of muts) {
           if (m.type === 'characterData' && m.target instanceof Text) {
             const t = m.target
             if (t.data.trim()) {
               // React 重渲染寫入了新的繁體原文 → 更新原文快取再轉換
-              const converted = convertText(t.data)
+              const converted = convertText(locale, t.data)
               if (t.data !== converted) {
                 originals.set(t, t.data)
                 t.data = converted
               }
             }
           } else if (m.type === 'childList') {
-            m.addedNodes.forEach((n) => applyCn(n))
+            m.addedNodes.forEach((n) => applyLocale(n, locale))
           }
         }
       })

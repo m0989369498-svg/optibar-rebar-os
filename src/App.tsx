@@ -91,19 +91,33 @@ function BackendBadge() {
   )
 }
 
-// 簡繁切換 (大陸客戶測試用)
+// 語言切換 (繁 / 简 / EN / 日)
+const LOCALE_OPTIONS: { value: ReturnType<typeof useLocale>['locale']; label: string }[] = [
+  { value: 'zh-TW', label: '繁中' },
+  { value: 'zh-CN', label: '简中' },
+  { value: 'en', label: 'EN' },
+  { value: 'ja', label: '日本語' },
+]
+
 function LocaleToggle() {
   const { locale, setLocale } = useLocale()
   return (
-    <button
-      type="button"
-      onClick={() => setLocale(locale === 'zh-TW' ? 'zh-CN' : 'zh-TW')}
-      className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-ink-850 px-2.5 py-1.5 text-xs font-bold text-ink-200 transition hover:border-opti-400/40 hover:text-white"
-      title="繁體 / 简体 切換"
-    >
-      <Languages className="h-3.5 w-3.5 text-opti-300" />
-      <span lang="zh">{locale === 'zh-TW' ? '繁' : '简'}</span>
-    </button>
+    <div className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-ink-850 px-2 py-1.5">
+      <Languages className="h-3.5 w-3.5 shrink-0 text-opti-300" />
+      <select
+        value={locale}
+        onChange={(e) => setLocale(e.target.value as typeof locale)}
+        className="appearance-none bg-transparent text-xs font-bold text-ink-200 outline-none [&>option]:bg-ink-850"
+        title="繁體 / 简体 切換"
+        translate="no"
+      >
+        {LOCALE_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
   )
 }
 
