@@ -28,6 +28,11 @@ import {
   FileSearch,
   ShieldCheck,
   Quote,
+  HardHat,
+  Syringe,
+  Pencil,
+  Trash2,
+  Plus,
 } from 'lucide-react'
 import { useOptibar } from '../store'
 import {
@@ -40,6 +45,7 @@ import {
   CompareBars,
   SectionLabel,
   Divider,
+  ColorChip,
   cx,
 } from '../components/ui'
 import {
@@ -50,8 +56,8 @@ import {
   fmtWeight,
 } from '../lib/format'
 import { exportBbsXlsx, exportQuotationCsv, parseBbsImport } from '../lib/export'
-import { sizeNum } from '../lib/constants'
-import type { ConflictLevel, NoSpliceZone, RebarSize } from '../types'
+import { sizeNum, floorColor, FLOOR_COLORS } from '../lib/constants'
+import type { ConflictLevel, NoSpliceZone, PostInstalledItem, RebarSize } from '../types'
 import type { ParseFieldKey } from '../lib/api'
 
 // ============================================================================
@@ -154,6 +160,7 @@ export function Dashboard() {
     metrics,
     conflicts,
     optimization,
+    optimizing,
     contract,
     parseContractFile,
     pendingParse,
@@ -218,6 +225,10 @@ export function Dashboard() {
   // --- 雙軌損耗覆寫狀態判定 ---
   const underAi = p.userOverrideRate < p.aiCongestionRate
   const overrideKey = `${p.userOverrideRate}`
+
+  // --- 最佳化新欄位：續接器顆數 / 搭接增料 (掛在 optimized 結果上) ---
+  const lapExtraKg = optimization.optimized.lapExtra_kg
+  const couplerCount = optimization.optimized.couplerCount
 
   return (
     <div className="space-y-5 pb-10 fade-up">
@@ -594,9 +605,16 @@ export function Dashboard() {
           title="ROI 投資效益（真實裁切最佳化）"
           subtitle="傳統工法 vs OptiBar 跨構件套裁 — 各號數母材用料對比"
           actions={
-            <Badge tone="opti" icon={<Sparkles className="h-3 w-3" />}>
-              {fmtInt(optimization.optimized.barsUsed)} 支母材 · 即時求解
-            </Badge>
+            <div className="flex items-center gap-2">
+              {optimizing && (
+                <Badge tone="steel" icon={<Loader2 className="h-3 w-3 animate-spin" />}>
+                  求解中…
+                </Badge>
+              )}
+              <Badge tone="opti" icon={<Sparkles className="h-3 w-3" />}>
+                {fmtInt(optimization.optimized.barsUsed)} 支母材 · 即時求解
+              </Badge>
+            </div>
           }
         >
           <div className="grid grid-cols-1 gap-5 lg:grid-cols-5">
@@ -615,6 +633,8 @@ export function Dashboard() {
                   傳統 {fmtInt(optimization.traditional.barsUsed)} → 最佳化{' '}
                   {fmtInt(optimization.optimized.barsUsed)} 支
                 </Badge>
+                <Badge tone="opti">續接器 {fmtInt(couplerCount)} 顆</Badge>
+                <Badge tone="steel">搭接增料 {fmtWeight(lapExtraKg)}</Badge>
               </div>
 
               <Divider className="my-4" />
@@ -694,6 +714,414 @@ export function Dashboard() {
             })}
           </div>
         </Panel>
+
+        {/* --- 6) 工地進度回報 (現場掃碼端 → 辦公室閉環) --- */}
+        <SiteProgressPanel />
+
+        {/* --- 7) 植筋管理 (CRUD) --- */}
+        <PostInstallPanel />
+      </div>
+    </div>
+  )
+}
+
+// ============================================================================
+// 工地進度回報 — 各樓層完工狀態 (現場掃碼端回報，即時同步)
+// ============================================================================
+function SiteProgressPanel() {
+  const { progressByFloor } = useOptibar()
+
+  const totalDone = progressByFloor.reduce((s, f) => s + f.done, 0)
+  const totalAll = progressByFloor.reduce((s, f) => s + f.total, 0)
+  const totalPct = totalAll > 0 ? Math.round((totalDone / totalAll) * 100) : 0
+
+  return (
+    <Panel
+      className="lg:col-span-6"
+      icon={<HardHat className="h-4 w-4" />}
+      title="工地進度回報"
+      subtitle="Site Progress — 各樓層裁切/植筋完工率"
+      actions={
+        <Badge tone={totalPct >= 100 && totalAll > 0 ? 'good' : 'opti'}>
+          {fmtInt(totalDone)} / {fmtInt(totalAll)} 項
+        </Badge>
+      }
+    >
+      {/* 總完成率大數字 */}
+      <div className="flex items-end gap-2">
+        <span
+          className={cx(
+            'num text-4xl font-extrabold leading-none tracking-tight',
+            totalPct >= 100 && totalAll > 0 ? 'text-good-400' : 'text-opti-300',
+          )}
+        >
+          {fmtInt(totalPct)}
+        </span>
+        <span className="pb-0.5 text-lg font-bold text-ink-400">%</span>
+        <span className="num pb-1 text-xs text-ink-400">
+          {fmtInt(totalDone)} / {fmtInt(totalAll)} 項完工
+        </span>
+      </div>
+
+      <Divider className="my-4" />
+
+      {progressByFloor.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-white/10 px-4 py-6 text-center text-xs text-ink-500">
+          現場尚未回報
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          {progressByFloor.map((f) => {
+            const fc = floorColor(f.floor)
+            return (
+              <div key={f.floor} className="flex items-center gap-3">
+                <span className="w-12 shrink-0">
+                  <ColorChip hex={fc.hex} textHex={fc.textHex} label={f.floor} />
+                </span>
+                <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-ink-800">
+                  <div
+                    className="h-full rounded-full transition-all duration-500"
+                    style={{ width: `${f.pct}%`, background: fc.hex }}
+                  />
+                </div>
+                <span className="num w-14 shrink-0 text-right text-[11px] text-ink-300">
+                  {fmtInt(f.done)}/{fmtInt(f.total)}
+                </span>
+                <span className="num w-10 shrink-0 text-right text-xs font-bold text-white">
+                  {f.pct}%
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      <p className="mt-3 text-[10px] text-ink-500">現場掃碼端回報 · 即時同步</p>
+    </Panel>
+  )
+}
+
+// ============================================================================
+// 植筋管理 — postItems CRUD (列表 + 新增/編輯 Modal)
+// ============================================================================
+
+/** 新植筋項 id：'PI' + 既有最大流水號 + 1 (沿用 mock 的 PI01 格式) */
+function nextPostItemId(items: PostInstalledItem[]): string {
+  let max = 0
+  for (const it of items) {
+    const m = /^PI(\d+)$/.exec(it.id)
+    if (m) max = Math.max(max, Number(m[1]))
+  }
+  return `PI${String(max + 1).padStart(2, '0')}`
+}
+
+function PostInstallPanel() {
+  const { postItems, deletePostItem, notify } = useOptibar()
+  // null = 關閉；{ item: null } = 新增；{ item } = 編輯
+  const [modal, setModal] = useState<{ item: PostInstalledItem | null } | null>(null)
+
+  const onDelete = (it: PostInstalledItem) => {
+    deletePostItem(it.id)
+    notify(`已刪除植筋項 ${it.id}（${it.zone}）`, 'neutral')
+  }
+
+  return (
+    <Panel
+      className="lg:col-span-6"
+      icon={<Syringe className="h-4 w-4" />}
+      title="植筋管理"
+      subtitle={`Post-Installed Rebar — 共 ${fmtInt(postItems.length)} 型，連動藥劑試算`}
+      actions={
+        <Button
+          variant="outline"
+          size="sm"
+          icon={<Plus className="h-4 w-4" />}
+          onClick={() => setModal({ item: null })}
+        >
+          新增植筋項
+        </Button>
+      }
+    >
+      {modal && <PostItemModal item={modal.item} onClose={() => setModal(null)} />}
+
+      {postItems.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-white/10 px-4 py-6 text-center text-xs text-ink-500">
+          尚無植筋項 — 點右上「新增植筋項」建立
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {postItems.map((it) => {
+            const fc = floorColor(it.floor)
+            return (
+              <div
+                key={it.id}
+                className="rounded-xl border border-white/[0.06] bg-ink-800/50 px-3 py-2.5"
+              >
+                <div className="flex items-center gap-2">
+                  <ColorChip hex={fc.hex} textHex={fc.textHex} label={it.floor} />
+                  <span className="min-w-0 flex-1 truncate text-xs font-semibold text-white">
+                    {it.zone}
+                  </span>
+                  <Badge tone="steel" className="num shrink-0">
+                    {it.rebarSize}
+                  </Badge>
+                  <button
+                    type="button"
+                    onClick={() => setModal({ item: it })}
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-white/10 hover:text-white"
+                    aria-label={`編輯 ${it.id}`}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDelete(it)}
+                    className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-ink-400 transition hover:bg-danger-500/15 hover:text-danger-400"
+                    aria-label={`刪除 ${it.id}`}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-ink-400">
+                  <span>
+                    孔深 <span className="num font-semibold text-ink-200">{fmtInt(it.calculatedDrillDepth_mm)}</span> mm
+                  </span>
+                  <span>
+                    單孔 <span className="num font-semibold text-opti-200">{fmt1(it.requiredChemical_ml)}</span> ml
+                  </span>
+                  <span>
+                    孔數 <span className="num font-semibold text-ink-200">{fmtInt(it.holeCount)}</span> 孔
+                  </span>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// 植筋項 新增/編輯 Modal (風格仿 ParseReviewModal)
+// ---------------------------------------------------------------------------
+const REBAR_SIZE_OPTIONS: { value: RebarSize; label: string }[] = (
+  ['#3', '#4', '#5', '#6', '#7', '#8', '#9', '#10', '#11'] as RebarSize[]
+).map((s) => ({ value: s, label: s }))
+
+const FLOOR_OPTIONS: { value: string; label: string }[] = FLOOR_COLORS.map((f) => ({
+  value: f.floor,
+  label: `${f.floor} ${f.label}`,
+}))
+
+/** Modal 文字/數字欄位 (樣式對齊 SelectField) */
+function FormInput({
+  label,
+  value,
+  onChange,
+  unit,
+  type = 'text',
+  placeholder,
+}: {
+  label: React.ReactNode
+  value: string
+  onChange: (v: string) => void
+  unit?: string
+  type?: 'text' | 'number'
+  placeholder?: string
+}) {
+  return (
+    <label className="block">
+      <div className="mb-1.5 text-xs font-medium text-ink-400">{label}</div>
+      <div className="relative">
+        <input
+          type={type}
+          value={value}
+          placeholder={placeholder}
+          onChange={(e) => onChange(e.target.value)}
+          className={cx(
+            'w-full rounded-lg border border-white/10 bg-ink-800 px-3 py-2 text-sm font-medium text-white outline-none transition placeholder:text-ink-600 focus:border-opti-400/60 focus:ring-2 focus:ring-opti-400/20',
+            type === 'number' && 'num',
+            unit ? 'pr-12' : undefined,
+          )}
+        />
+        {unit && (
+          <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-medium text-ink-500">
+            {unit}
+          </span>
+        )}
+      </div>
+    </label>
+  )
+}
+
+function PostItemModal({
+  item,
+  onClose,
+}: {
+  item: PostInstalledItem | null
+  onClose: () => void
+}) {
+  const { postItems, upsertPostItem, notify } = useOptibar()
+  const isEdit = item !== null
+
+  const [floor, setFloor] = useState<string>(item?.floor ?? FLOOR_OPTIONS[0]?.value ?? '1F')
+  const [zone, setZone] = useState(item?.zone ?? '')
+  const [rebarSize, setRebarSize] = useState<RebarSize>(item?.rebarSize ?? '#6')
+  const [concreteStrength, setConcreteStrength] = useState(
+    item ? String(item.concreteStrength) : '280',
+  )
+  const [drillDepth, setDrillDepth] = useState(
+    item ? String(item.calculatedDrillDepth_mm) : '240',
+  )
+  const [exposedLength, setExposedLength] = useState(
+    item ? String(item.exposedLength_mm) : '600',
+  )
+  const [chemicalMl, setChemicalMl] = useState(
+    item ? String(item.requiredChemical_ml) : '45.5',
+  )
+  const [holeCount, setHoleCount] = useState(item ? String(item.holeCount) : '100')
+
+  const onSave = () => {
+    const zoneTrim = zone.trim()
+    if (!zoneTrim) {
+      notify('請填寫區域/構件描述', 'danger')
+      return
+    }
+    const nums = {
+      concreteStrength: Number(concreteStrength),
+      calculatedDrillDepth_mm: Number(drillDepth),
+      exposedLength_mm: Number(exposedLength),
+      requiredChemical_ml: Number(chemicalMl),
+      holeCount: Number(holeCount),
+    }
+    if (Object.values(nums).some((n) => !Number.isFinite(n) || n <= 0)) {
+      notify('數值欄位需為大於 0 的數字', 'danger')
+      return
+    }
+    const id = item?.id ?? nextPostItemId(postItems)
+    upsertPostItem({
+      id,
+      floor,
+      zone: zoneTrim,
+      rebarSize,
+      ...nums,
+    })
+    notify(isEdit ? `已更新植筋項 ${id}` : `已新增植筋項 ${id}`, 'good')
+    onClose()
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/80 p-4 backdrop-blur-sm fade-up"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-ink-850 shadow-glow"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* header */}
+        <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="text-opti-300">
+              <Syringe className="h-5 w-5" />
+            </span>
+            <div>
+              <div className="text-sm font-bold text-white">
+                {isEdit ? `編輯植筋項 ${item.id}` : '新增植筋項'}
+              </div>
+              <div className="text-[11px] text-ink-400">
+                儲存後即時連動藥劑量/膠管數/成本試算
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid h-8 w-8 place-items-center rounded-lg text-ink-400 transition hover:bg-white/10 hover:text-white"
+            aria-label="關閉"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* 表單 */}
+        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <SelectField<string>
+              label="樓層"
+              value={floor}
+              options={FLOOR_OPTIONS}
+              onChange={setFloor}
+            />
+            <SelectField<RebarSize>
+              label="鋼筋號數"
+              value={rebarSize}
+              options={REBAR_SIZE_OPTIONS}
+              onChange={setRebarSize}
+            />
+          </div>
+
+          <FormInput
+            label="區域 / 構件描述"
+            value={zone}
+            onChange={setZone}
+            placeholder="例：2F 既有梁 — 新增懸臂版植筋"
+          />
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormInput
+              label="混凝土強度"
+              type="number"
+              value={concreteStrength}
+              onChange={setConcreteStrength}
+              unit="kgf/cm²"
+            />
+            <FormInput
+              label="鑽孔深度"
+              type="number"
+              value={drillDepth}
+              onChange={setDrillDepth}
+              unit="mm"
+            />
+            <FormInput
+              label="外露搭接長度"
+              type="number"
+              value={exposedLength}
+              onChange={setExposedLength}
+              unit="mm"
+            />
+            <FormInput
+              label="單孔藥劑量"
+              type="number"
+              value={chemicalMl}
+              onChange={setChemicalMl}
+              unit="ml"
+            />
+            <FormInput
+              label="孔數"
+              type="number"
+              value={holeCount}
+              onChange={setHoleCount}
+              unit="孔"
+            />
+          </div>
+        </div>
+
+        {/* footer */}
+        <div className="flex items-center justify-end gap-2 border-t border-white/[0.06] px-5 py-3.5">
+          <Button variant="ghost" size="md" onClick={onClose}>
+            取消
+          </Button>
+          <Button
+            variant="primary"
+            size="md"
+            icon={<CheckCircle2 className="h-4 w-4" />}
+            onClick={onSave}
+          >
+            {isEdit ? '儲存變更' : '新增'}
+          </Button>
+        </div>
       </div>
     </div>
   )

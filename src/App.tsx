@@ -1,6 +1,18 @@
-import React from 'react'
-import { LayoutDashboard, Table2, Smartphone, Server, CloudOff } from 'lucide-react'
+import React, { Component, type ReactNode } from 'react'
+import {
+  LayoutDashboard,
+  Table2,
+  Smartphone,
+  Server,
+  CloudOff,
+  Languages,
+  FolderKanban,
+  Plus,
+  RotateCcw,
+  Loader2,
+} from 'lucide-react'
 import { OptibarProvider, useOptibar, type TabKey } from './store'
+import { LocaleProvider, useLocale } from './lib/i18n'
 import { Wordmark, cx, Badge, Toaster } from './components/ui'
 import { Dashboard } from './screens/Dashboard'
 import { BbsReport } from './screens/BbsReport'
@@ -12,8 +24,51 @@ const TABS: { key: TabKey; label: string; icon: React.ReactNode }[] = [
   { key: 'mobile', label: '現場師傅掃碼端', icon: <Smartphone className="h-4 w-4" /> },
 ]
 
+// ---------------------------------------------------------------------------
+// Error Boundary — 渲染錯誤不再整頁白屏
+// ---------------------------------------------------------------------------
+class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
+  state = { error: null as Error | null }
+  static getDerivedStateFromError(error: Error) {
+    return { error }
+  }
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('[ErrorBoundary]', error, info.componentStack)
+  }
+  render() {
+    if (this.state.error) {
+      return (
+        <div className="grid min-h-screen place-items-center bg-ink-950 p-6">
+          <div className="w-full max-w-md rounded-2xl border border-danger-500/30 bg-ink-850 p-6 text-center shadow-panel">
+            <div className="text-lg font-bold text-danger-400">畫面發生錯誤</div>
+            <p className="mt-2 break-all text-xs leading-relaxed text-ink-400">
+              {String(this.state.error)}
+            </p>
+            <button
+              type="button"
+              onClick={() => location.reload()}
+              className="mt-5 inline-flex items-center gap-2 rounded-lg bg-gradient-to-b from-opti-400 to-opti-600 px-4 py-2 text-sm font-bold text-ink-950"
+            >
+              <RotateCcw className="h-4 w-4" />
+              重新載入
+            </button>
+          </div>
+        </div>
+      )
+    }
+    return this.props.children
+  }
+}
+
 function BackendBadge() {
-  const { health } = useOptibar()
+  const { health, optimizing } = useOptibar()
+  if (optimizing) {
+    return (
+      <Badge tone="opti" icon={<Loader2 className="h-3 w-3 animate-spin" />}>
+        最佳化求解中
+      </Badge>
+    )
+  }
   if (!health) {
     return (
       <Badge tone="neutral" icon={<CloudOff className="h-3 w-3" />}>
@@ -22,11 +77,67 @@ function BackendBadge() {
     )
   }
   const llmLabel =
-    health.llm === 'mock' ? 'AI: mock' : health.llm === 'dashscope' ? 'AI: 通義千問' : 'AI: OpenAI'
+    health.llm === 'mock'
+      ? 'AI: mock'
+      : health.llm === 'dashscope'
+        ? 'AI: 通義千問'
+        : health.llm === 'dual'
+          ? 'AI: 雙模型'
+          : 'AI: OpenAI'
   return (
     <Badge tone="good" icon={<Server className="h-3 w-3" />}>
       後端在線 · {llmLabel}
     </Badge>
+  )
+}
+
+// 簡繁切換 (大陸客戶測試用)
+function LocaleToggle() {
+  const { locale, setLocale } = useLocale()
+  return (
+    <button
+      type="button"
+      onClick={() => setLocale(locale === 'zh-TW' ? 'zh-CN' : 'zh-TW')}
+      className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-ink-850 px-2.5 py-1.5 text-xs font-bold text-ink-200 transition hover:border-opti-400/40 hover:text-white"
+      title="繁體 / 简体 切換"
+    >
+      <Languages className="h-3.5 w-3.5 text-opti-300" />
+      <span lang="zh">{locale === 'zh-TW' ? '繁' : '简'}</span>
+    </button>
+  )
+}
+
+// 專案切換器
+function ProjectSwitcher() {
+  const { config, projectsList, switchProject, saveProjectAs } = useOptibar()
+  const ids = [...new Set([config.projectId, ...projectsList.map((p) => p.id)])]
+  return (
+    <div className="hidden items-center gap-1 lg:flex">
+      <FolderKanban className="h-4 w-4 text-ink-500" />
+      <select
+        value={config.projectId}
+        onChange={(e) => void switchProject(e.target.value)}
+        className="max-w-[150px] appearance-none rounded-lg border border-white/10 bg-ink-850 px-2 py-1.5 text-xs font-semibold text-ink-200 outline-none transition focus:border-opti-400/50"
+        title="切換專案"
+      >
+        {ids.map((id) => (
+          <option key={id} value={id} className="bg-ink-850">
+            {id}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        onClick={() => {
+          const id = window.prompt('另存為新專案編號：', `PRJ-${new Date().getFullYear()}-NEW`)
+          if (id) void saveProjectAs(id)
+        }}
+        className="grid h-7 w-7 place-items-center rounded-lg border border-white/10 bg-ink-850 text-ink-400 transition hover:border-opti-400/40 hover:text-white"
+        title="另存新專案"
+      >
+        <Plus className="h-3.5 w-3.5" />
+      </button>
+    </div>
   )
 }
 
@@ -36,12 +147,14 @@ function Shell() {
   return (
     <div className="min-h-screen bg-ink-950 bg-grid-faint [background-size:32px_32px]">
       <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-ink-950/85 backdrop-blur-md">
-        <div className="mx-auto flex h-16 max-w-[1400px] items-center justify-between gap-4 px-5">
-          <div className="flex items-center gap-5">
+        <div className="mx-auto flex h-16 max-w-[1400px] items-center justify-between gap-3 px-5">
+          <div className="flex items-center gap-4">
             <Wordmark />
-            <div className="hidden h-8 w-px bg-white/10 lg:block" />
-            <div className="hidden flex-col lg:flex">
-              <span className="text-xs font-semibold text-ink-200">{config.projectName}</span>
+            <div className="hidden h-8 w-px bg-white/10 xl:block" />
+            <div className="hidden flex-col xl:flex">
+              <span className="max-w-[180px] truncate text-xs font-semibold text-ink-200">
+                {config.projectName}
+              </span>
               <span className="num text-[10px] text-ink-500">{config.projectId}</span>
             </div>
           </div>
@@ -64,8 +177,12 @@ function Shell() {
             ))}
           </nav>
 
-          <div className="hidden items-center gap-2 xl:flex">
-            <BackendBadge />
+          <div className="flex items-center gap-2">
+            <ProjectSwitcher />
+            <LocaleToggle />
+            <div className="hidden xl:block">
+              <BackendBadge />
+            </div>
           </div>
         </div>
       </header>
@@ -93,8 +210,12 @@ function Shell() {
 
 export default function App() {
   return (
-    <OptibarProvider>
-      <Shell />
-    </OptibarProvider>
+    <ErrorBoundary>
+      <LocaleProvider>
+        <OptibarProvider>
+          <Shell />
+        </OptibarProvider>
+      </LocaleProvider>
+    </ErrorBoundary>
   )
 }

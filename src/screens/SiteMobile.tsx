@@ -206,7 +206,25 @@ function SceneSwitch({ scene, onChange }: { scene: Scene; onChange: (s: Scene) =
 // 場景 A — 一般鋼筋彩色裁切圖
 // ===========================================================================
 function CutScene({ plan, related }: { plan: CuttingPlan; related: CuttingPlan[] }) {
+  const { bbsRows, progress, markDone, notify } = useOptibar()
   const hasHook135 = plan.pieces.some((p) => p.hook === 'hook_135')
+
+  // 本批 = 料單中「同構件 + 同號數」的所有料列；最佳化計畫若對不到料列則隱藏回報鈕
+  const batchIds = useMemo(
+    () =>
+      bbsRows
+        .filter((r) => r.member === plan.member && r.rebarSize === plan.rebarSize)
+        .map((r) => r.id),
+    [bbsRows, plan.member, plan.rebarSize],
+  )
+  const batchDone = batchIds.length > 0 && batchIds.every((id) => !!progress[id])
+
+  const reportBatch = () => {
+    markDone(batchIds, !batchDone)
+    if (!batchDone) notify(`已回報完成：本批裁切 (${batchIds.length} 項料件)`, 'good')
+    else notify('已取消回報：本批裁切', 'neutral')
+  }
+
   return (
     <div className="fade-up space-y-4">
       <div className="flex items-center justify-between">
@@ -231,6 +249,23 @@ function CutScene({ plan, related }: { plan: CuttingPlan; related: CuttingPlan[]
       <StockBarDiagram plan={plan} />
       <CutPieceLegend plan={plan} />
       <UtilizationStrip plan={plan} />
+
+      {/* 本批裁切完成回報 (現場 → 辦公室閉環) */}
+      {batchIds.length > 0 && (
+        <button
+          type="button"
+          onClick={reportBatch}
+          className={cx(
+            'flex w-full items-center justify-center gap-2.5 rounded-2xl py-4 text-lg font-black transition active:scale-[0.99]',
+            batchDone
+              ? 'bg-good-400 text-ink-950 ring-2 ring-good-300 shadow-glow'
+              : 'bg-gradient-to-b from-good-500 to-good-600 text-white shadow-glow',
+          )}
+        >
+          <CheckCircle2 className="h-6 w-6" />
+          {batchDone ? '本批已完成 ✓ — 已回報' : '本批裁切完成 ✓'}
+        </button>
+      )}
 
       <div className="pt-1">
         <div className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-400">
@@ -408,8 +443,18 @@ function UtilizationStrip({ plan }: { plan: CuttingPlan }) {
 
 // 同構件其他裁切計畫卡片
 function RelatedCutCard({ plan }: { plan: CuttingPlan }) {
+  const { bbsRows, progress } = useOptibar()
   const fc = floorColor(plan.floor)
   const hasHook135 = plan.pieces.some((p) => p.hook === 'hook_135')
+  // 該卡對應料列 (同構件+同號數) 全完成 → 顯示「已完成」徽章
+  const ids = useMemo(
+    () =>
+      bbsRows
+        .filter((r) => r.member === plan.member && r.rebarSize === plan.rebarSize)
+        .map((r) => r.id),
+    [bbsRows, plan.member, plan.rebarSize],
+  )
+  const cardDone = ids.length > 0 && ids.every((id) => !!progress[id])
   return (
     <div className="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-ink-850/70 px-3 py-3">
       <span
@@ -422,6 +467,7 @@ function RelatedCutCard({ plan }: { plan: CuttingPlan }) {
         <div className="flex items-center gap-2">
           <span className="truncate text-sm font-bold text-white">{plan.member}</span>
           <Badge tone="opti">{plan.rebarSize}</Badge>
+          {cardDone && <Badge tone="good">已完成</Badge>}
           {hasHook135 && (
             <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-danger-400">
               <AlertTriangle className="h-3 w-3" />
@@ -442,8 +488,15 @@ function RelatedCutCard({ plan }: { plan: CuttingPlan }) {
 // 場景 B — 植筋專用剖面圖
 // ===========================================================================
 function PostScene({ item, standard }: { item: PostInstalledItem; standard: string }) {
-  const [done, setDone] = useState(false)
+  const { progress, toggleDone, notify } = useOptibar()
+  const done = !!progress[item.id]
   const fc = floorColor(item.floor)
+
+  const reportHole = () => {
+    toggleDone(item.id)
+    if (!done) notify('已回報完成：本孔植筋', 'good')
+    else notify('已取消回報：本孔植筋', 'neutral')
+  }
 
   return (
     <div className="fade-up space-y-4">
@@ -486,16 +539,16 @@ function PostScene({ item, standard }: { item: PostInstalledItem; standard: stri
       {/* 完成本孔 (現場回報感) */}
       <button
         type="button"
-        onClick={() => setDone((d) => !d)}
+        onClick={reportHole}
         className={cx(
           'flex w-full items-center justify-center gap-2.5 rounded-2xl py-4 text-lg font-black transition active:scale-[0.99]',
           done
-            ? 'bg-good-500/20 text-good-400 ring-2 ring-good-500/50'
+            ? 'bg-good-400 text-ink-950 ring-2 ring-good-300 shadow-glow'
             : 'bg-gradient-to-b from-good-500 to-good-600 text-white shadow-glow',
         )}
       >
         <CheckCircle2 className="h-6 w-6" />
-        {done ? '本孔已完成 — 已回報' : '完成本孔'}
+        {done ? '本孔已完成 ✓ — 已回報' : '完成本孔'}
       </button>
       {done && (
         <p className="text-center text-[12px] font-semibold text-good-400">

@@ -23,7 +23,10 @@
 
 | 功能 | 怎麼運作 | 需要後端？ |
 | :--- | :--- | :--- |
-| **真實裁切最佳化（ROI / 現場裁切圖）** | `optimizer.ts` 跨構件 FFD 裝箱 + 母材選擇，算出真實節省與每支母材排料 | ❌ 純前端 |
+| **合約規則驅動的裁切最佳化** | `optimizer.ts`：FFD 跨構件套裁＋**超長料自動拆段**（搭接加 nd 長度／≥門檻號數走續接器／禁接區避讓接點）＋kerf 切口＋12M/15M 混合母材；**拉滑桿 ROI/裁切圖即時重算**（Web Worker） | ❌ 純前端 |
+| **簡繁切換 (zh-TW/zh-CN)** | 營造術語對照表＋OpenCC，一鍵全站簡體（大陸客戶測試） | ❌ 純前端 |
+| **工地進度閉環** | 現場端回報「完成本孔／本批裁切」→ 後端同步 → Dashboard 各樓層完工率（離線排隊 localStorage） | ✅（有 fallback）|
+| BBS 行內編輯／植筋管理／多專案切換 | 新增/編輯/刪除料項與植筋項，專案另存與切換 | 部分 ✅ |
 | **真實可掃 QR + 掃描深連結** | `qrcode` 產生真 QR，編碼 `?item=` 深連結；掃描即開現場端對應料項 | ❌ 純前端 |
 | 上傳合約 PDF → AI 解析 → **人工複核才套用（防幻覺）** | 後端 `unpdf` 抽文字 → LLM／關鍵字抽取，每欄附「原文佐證＋信心分數＋雙模型是否一致」→ 前端跳複核視窗，人勾選確認後才寫入 | ✅（離線時退回本地推估，仍需複核）|
 | 匯入資料（CSV / Excel）| SheetJS 解析 → 動態替換 BBS 料單，KPI/最佳化/QR 全連動 | ❌ 純前端 |
@@ -69,6 +72,7 @@ npm run dev        # 開發伺服器 (http://localhost:5173)
 npm run build      # 產出單檔可攜版 → dist/index.html
 npm run preview    # 以 http 預覽 build 產物 (http://localhost:4173)
 npm run typecheck
+npm test           # vitest — optimizer/calc 單元測試 (42 tests)
 ```
 
 ### 後端（可選，啟用真實 AI 解析 + 持久化）

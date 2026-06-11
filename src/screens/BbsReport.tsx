@@ -1,21 +1,25 @@
 import { useMemo, useRef, useState } from 'react'
 import {
   Boxes,
+  Check,
   Download,
   FileSpreadsheet,
   Hash,
   Layers,
+  Pencil,
+  Plus,
   Printer,
   QrCode,
   Search,
   ShieldCheck,
   Scissors,
   Droplets,
+  Trash2,
   X,
   Upload,
   Loader2,
 } from 'lucide-react'
-import type { BbsRow, HookType } from '../types'
+import type { BbsRow, HookType, RebarSize } from '../types'
 import { useOptibar } from '../store'
 import {
   Badge,
@@ -25,9 +29,11 @@ import {
   Panel,
   QrSvg,
   SectionLabel,
+  SelectField,
 } from '../components/ui'
 import { itemDeepLink } from '../lib/qr'
-import { FLOOR_COLORS, floorColor, sizeNum } from '../lib/constants'
+import { SHAPES } from '../data/mock'
+import { FLOOR_COLORS, floorColor, sizeNum, REBAR_UNIT_WEIGHT } from '../lib/constants'
 import { fmt1, fmt2, fmtInt, fmtWeight, mmToM } from '../lib/format'
 import {
   exportBbsCsv,
@@ -44,6 +50,9 @@ import {
 // ============================================================================
 
 const ALL_FLOORS = '__all__'
+
+// 行內編輯可選號數 (#3 ~ #11)
+const REBAR_SIZES: RebarSize[] = ['#3', '#4', '#5', '#6', '#7', '#8', '#9', '#10', '#11']
 
 // 彎鉤角度 → 簡易示意圖示 (純 SVG，定義於本檔)
 function HookIcon({ hook, className }: { hook: HookType; className?: string }) {
@@ -145,12 +154,20 @@ function SummaryCard({
 }
 
 export function BbsReport() {
-  const { config, bbsRows, importBbsRows } = useOptibar()
+  const { config, bbsRows, importBbsRows, deleteBbsRow, notify } = useOptibar()
 
   const [query, setQuery] = useState('')
   const [floorFilter, setFloorFilter] = useState<string>(ALL_FLOORS)
   const [labelRow, setLabelRow] = useState<BbsRow | null>(null)
+  // 行內編輯 Modal：null = 關閉；{ row: null } = 新增；{ row } = 編輯既有列
+  const [editor, setEditor] = useState<{ row: BbsRow | null } | null>(null)
   const importInputRef = useRef<HTMLInputElement>(null)
+
+  const onDeleteRow = (r: BbsRow) => {
+    if (!window.confirm(`確定刪除料項 ${r.id}（${r.member}）？此動作無法復原。`)) return
+    deleteBbsRow(r.id)
+    notify(`已刪除料項 ${r.id}（${r.member}）`, 'neutral')
+  }
 
   const onImportPicked = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -251,6 +268,14 @@ export function BbsReport() {
         actions={
           <div className="flex items-center gap-2">
             <Button
+              variant="primary"
+              size="sm"
+              icon={<Plus className="h-3.5 w-3.5" />}
+              onClick={() => setEditor({ row: null })}
+            >
+              新增料項
+            </Button>
+            <Button
               variant="outline"
               size="sm"
               icon={<Upload className="h-3.5 w-3.5" />}
@@ -332,7 +357,7 @@ export function BbsReport() {
                   <Th className="text-right">支數</Th>
                   <Th className="text-right">單位重</Th>
                   <Th className="text-right">總重 (kg)</Th>
-                  <Th className="w-28 text-center">QR 標籤</Th>
+                  <Th className="w-36 text-center">QR / 操作</Th>
                 </tr>
               </thead>
               <tbody>
@@ -387,14 +412,34 @@ export function BbsReport() {
                         <span className="num font-bold text-white">{fmt1(r.totalWeight_kg)}</span>
                       </Td>
                       <Td className="text-center">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          icon={<QrCode className="h-3.5 w-3.5" />}
-                          onClick={() => setLabelRow(r)}
-                        >
-                          生成
-                        </Button>
+                        <div className="flex items-center justify-center gap-1">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            icon={<QrCode className="h-3.5 w-3.5" />}
+                            onClick={() => setLabelRow(r)}
+                          >
+                            生成
+                          </Button>
+                          <button
+                            type="button"
+                            title="編輯料項"
+                            aria-label={`編輯料項 ${r.id}`}
+                            onClick={() => setEditor({ row: r })}
+                            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-white/10 text-ink-300 transition hover:border-opti-400/50 hover:bg-opti-500/10 hover:text-opti-200"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title="刪除料項"
+                            aria-label={`刪除料項 ${r.id}`}
+                            onClick={() => onDeleteRow(r)}
+                            className="grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-white/10 text-ink-300 transition hover:border-danger-400/50 hover:bg-danger-500/10 hover:text-danger-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
                       </Td>
                     </tr>
                   )
@@ -452,6 +497,9 @@ export function BbsReport() {
 
       {/* ── 防水 QR 標籤 Modal ──────────────────────────────── */}
       {labelRow && <QrLabelModal row={labelRow} projectId={config.projectId} onClose={() => setLabelRow(null)} />}
+
+      {/* ── 料項新增 / 編輯 Modal ───────────────────────────── */}
+      {editor && <BbsEditModal row={editor.row} onClose={() => setEditor(null)} />}
     </div>
   )
 }
@@ -693,6 +741,213 @@ function QrLabelModal({
                 onClick={handlePrint}
               >
                 列印標籤
+              </Button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// ============================================================================
+// 料項新增 / 編輯 Modal — row 為 null 時是「新增」，否則預填「編輯」
+// 單位重 / 總重 / 色碼 / 編號由 store 的 upsertBbsRow 自動補
+// ============================================================================
+function BbsEditModal({ row, onClose }: { row: BbsRow | null; onClose: () => void }) {
+  const { upsertBbsRow, notify } = useOptibar()
+
+  const [member, setMember] = useState(row?.member ?? '')
+  const [floor, setFloor] = useState(row?.floor ?? FLOOR_COLORS[0].floor)
+  const [rebarSize, setRebarSize] = useState<RebarSize>(row?.rebarSize ?? '#4')
+  const [shapeKey, setShapeKey] = useState<string>(() => {
+    if (!row) return 'straight'
+    return (
+      Object.entries(SHAPES).find(([, s]) => s.code === row.shape.code)?.[0] ?? 'straight'
+    )
+  })
+  const [cutLength, setCutLength] = useState(row ? String(row.cutLength_mm) : '')
+  const [quantity, setQuantity] = useState(row ? String(row.quantity) : '')
+
+  const fc = floorColor(floor)
+
+  // 即時總重預覽 (與 store 同公式：長度 m × 單位重 kg/m × 支數)
+  const len = Number(cutLength)
+  const qty = Number(quantity)
+  const previewWeight =
+    Number.isFinite(len) && len > 0 && Number.isFinite(qty) && qty > 0
+      ? Math.round((len / 1000) * REBAR_UNIT_WEIGHT[rebarSize] * qty * 10) / 10
+      : null
+
+  const handleSubmit = () => {
+    const m = member.trim()
+    if (!m) {
+      notify('構件名稱不可為空，請輸入構件 (例如 B1 大樑)', 'danger')
+      return
+    }
+    if (!Number.isFinite(len) || len < 100 || len > 30000) {
+      notify('單支長度需介於 100 ~ 30,000 mm', 'danger')
+      return
+    }
+    if (!Number.isInteger(qty) || qty < 1) {
+      notify('支數需為 ≥ 1 的整數', 'danger')
+      return
+    }
+    upsertBbsRow({
+      id: row?.id,
+      member: m,
+      floor,
+      rebarSize,
+      shape: SHAPES[shapeKey] ?? SHAPES.straight,
+      cutLength_mm: Math.round(len),
+      quantity: qty,
+    })
+    notify(row ? `已更新料項 ${row.id}（${m}）` : `已新增料項（${m}）`, 'good')
+    onClose()
+  }
+
+  const inputCls =
+    'w-full rounded-lg border border-white/10 bg-ink-800 px-3 py-2 text-sm text-white outline-none transition placeholder:text-ink-500 focus:border-opti-400/60 focus:ring-2 focus:ring-opti-400/20'
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink-950/80 p-4 backdrop-blur-sm fade-up"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-md overflow-hidden rounded-2xl border border-white/[0.08] bg-ink-850 shadow-glow"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Modal header */}
+        <div className="flex items-center justify-between border-b border-white/[0.06] px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="text-opti-300">
+              {row ? <Pencil className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
+            </span>
+            <div>
+              <div className="text-sm font-bold text-white">
+                {row ? '編輯料項' : '新增料項'}
+              </div>
+              <div className="text-[11px] text-ink-400">
+                {row ? `${row.id} · 單位重與總重自動重算` : '編號自動產生 · 單位重與總重自動計算'}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="grid h-8 w-8 place-items-center rounded-lg text-ink-400 transition hover:bg-white/10 hover:text-white"
+            aria-label="關閉"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Modal body — 表單 */}
+        <div className="space-y-4 p-5">
+          <label className="block">
+            <div className="mb-1.5 text-xs font-medium text-ink-400">構件 Member</div>
+            <input
+              type="text"
+              value={member}
+              onChange={(e) => setMember(e.target.value)}
+              placeholder="例如：B1 大樑"
+              autoFocus
+              className={inputCls}
+            />
+          </label>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <SelectField
+                label="樓層"
+                value={floor}
+                options={FLOOR_COLORS.map((f) => ({
+                  value: f.floor,
+                  label: `${f.floor} ${f.label}`,
+                }))}
+                onChange={setFloor}
+              />
+              <div className="mt-1.5 flex items-center gap-1.5 text-[11px] text-ink-500">
+                <span
+                  className="h-2.5 w-2.5 rounded-full ring-1 ring-inset ring-black/20"
+                  style={{ background: fc.hex }}
+                />
+                防呆色碼自動套用
+              </div>
+            </div>
+            <SelectField<RebarSize>
+              label="號數"
+              value={rebarSize}
+              options={REBAR_SIZES.map((s) => ({ value: s, label: s }))}
+              onChange={setRebarSize}
+            />
+          </div>
+
+          <SelectField
+            label="形狀 Shape"
+            value={shapeKey}
+            options={Object.entries(SHAPES).map(([key, s]) => ({
+              value: key,
+              label: `${s.label}（${s.code}）`,
+            }))}
+            onChange={setShapeKey}
+          />
+
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block">
+              <div className="mb-1.5 text-xs font-medium text-ink-400">單支長度 (mm)</div>
+              <input
+                type="number"
+                value={cutLength}
+                onChange={(e) => setCutLength(e.target.value)}
+                min={100}
+                max={30000}
+                step={50}
+                inputMode="numeric"
+                placeholder="100 ~ 30000"
+                className={cx(inputCls, 'num')}
+              />
+            </label>
+            <label className="block">
+              <div className="mb-1.5 text-xs font-medium text-ink-400">支數</div>
+              <input
+                type="number"
+                value={quantity}
+                onChange={(e) => setQuantity(e.target.value)}
+                min={1}
+                step={1}
+                inputMode="numeric"
+                placeholder="≥ 1"
+                className={cx(inputCls, 'num')}
+              />
+            </label>
+          </div>
+
+          {/* 即時試算 + 操作鈕 */}
+          <div className="flex items-center justify-between gap-2 border-t border-white/[0.06] pt-4">
+            <div className="text-[11px] text-ink-500">
+              {previewWeight !== null ? (
+                <>
+                  預估總重{' '}
+                  <span className="num font-bold text-opti-300">{fmt1(previewWeight)}</span> kg ·
+                  單位重 <span className="num">{fmt2(REBAR_UNIT_WEIGHT[rebarSize])}</span> kg/m
+                </>
+              ) : (
+                '填入長度與支數後自動試算總重'
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button variant="ghost" size="sm" onClick={onClose}>
+                取消
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon={<Check className="h-3.5 w-3.5" />}
+                onClick={handleSubmit}
+              >
+                {row ? '儲存變更' : '新增料項'}
               </Button>
             </div>
           </div>

@@ -111,3 +111,39 @@ export async function loadProject(id: string): Promise<ProjectSnapshot> {
   if (!res.ok) throw new Error(`loadProject ${res.status}`)
   return (await res.json()) as ProjectSnapshot
 }
+
+export interface ProjectListItem {
+  id: string
+  savedAt: string
+}
+
+export async function listProjects(): Promise<ProjectListItem[]> {
+  const res = await withTimeout(fetch(`${apiBase()}/projects`), 6000)
+  if (!res.ok) throw new Error(`listProjects ${res.status}`)
+  return (await res.json()) as ProjectListItem[]
+}
+
+// ---- 工地進度同步 (辦公室↔現場閉環) ----
+export type ProgressMap = Record<string, boolean>
+
+export async function getProgress(projectId: string): Promise<ProgressMap> {
+  const res = await withTimeout(
+    fetch(`${apiBase()}/progress/${encodeURIComponent(projectId)}`),
+    6000,
+  )
+  if (!res.ok) throw new Error(`getProgress ${res.status}`)
+  const json = (await res.json()) as { progress?: ProgressMap }
+  return json.progress ?? {}
+}
+
+export async function putProgress(projectId: string, progress: ProgressMap): Promise<void> {
+  const res = await withTimeout(
+    fetch(`${apiBase()}/progress/${encodeURIComponent(projectId)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ progress }),
+    }),
+    8000,
+  )
+  if (!res.ok) throw new Error(`putProgress ${res.status}`)
+}

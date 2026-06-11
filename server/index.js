@@ -26,6 +26,7 @@ import fs from 'node:fs/promises'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DATA_DIR = path.join(__dirname, 'data')
 const PROJECTS_FILE = path.join(DATA_DIR, 'projects.json')
+const PROGRESS_FILE = path.join(DATA_DIR, 'progress.json')
 
 const PORT = process.env.PORT || 8787
 
@@ -417,6 +418,26 @@ async function writeStore(store) {
 }
 
 // ---------------------------------------------------------------------------
+// 持久化：data/progress.json（工地進度，{ [projectId]: { progress, savedAt } }）
+//   讀寫模式與 projects.json 完全一致：壞檔 / 不存在 → 空物件。
+// ---------------------------------------------------------------------------
+async function readProgressStore() {
+  try {
+    const buf = await fs.readFile(PROGRESS_FILE, 'utf8')
+    const obj = JSON.parse(buf)
+    return obj && typeof obj === 'object' && !Array.isArray(obj) ? obj : {}
+  } catch {
+    // 檔案不存在 / 壞檔 → 視為空物件
+    return {}
+  }
+}
+
+async function writeProgressStore(store) {
+  await fs.mkdir(DATA_DIR, { recursive: true })
+  await fs.writeFile(PROGRESS_FILE, JSON.stringify(store, null, 2), 'utf8')
+}
+
+// ---------------------------------------------------------------------------
 // App
 // ---------------------------------------------------------------------------
 const app = express()
@@ -489,6 +510,35 @@ app.get('/api/projects/:id', async (req, res) => {
   const proj = store[req.params.id]
   if (!proj) return res.status(404).json({ error: '找不到該專案' })
   res.json(proj)
+})
+
+// 4a) 取工地進度 — 查無該專案也回 200 + 空 progress（前端簡化，不用 404）
+app.get('/api/progress/:projectId', async (req, res) => {
+  const { projectId } = req.params
+  const store = await readProgressStore()
+  const entry = store[projectId]
+  const progress = entry && typeof entry.progress === 'object' && entry.progress !== null && !Array.isArray(entry.progress)
+    ? entry.progress
+    : {}
+  res.json({ projectId, progress })
+})
+
+// 4b) 寫工地進度 — body 須為 { progress: <物件，value 為 boolean> }
+app.put('/api/progress/:projectId', async (req, res) => {
+  const { projectId } = req.params
+  const { progress } = req.body || {}
+  if (!progress || typeof progress !== 'object' || Array.isArray(progress)) {
+    return res.status(400).json({ error: 'progress 必須是物件（{ [itemId]: boolean }）' })
+  }
+  // 只保留 value 為 boolean 的項目，避免寫入髒資料
+  const clean = {}
+  for (const [k, v] of Object.entries(progress)) {
+    if (typeof v === 'boolean') clean[k] = v
+  }
+  const store = await readProgressStore()
+  store[projectId] = { progress: clean, savedAt: new Date().toISOString() }
+  await writeProgressStore(store)
+  res.json({ ok: true, projectId })
 })
 
 // 僅在「直接執行」此檔時啟動伺服器；被 import 時（例如測試）不自動 listen。
