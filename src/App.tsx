@@ -1,4 +1,4 @@
-import React, { Component, type ReactNode } from 'react'
+import React, { Component, useState, type ReactNode } from 'react'
 import {
   LayoutDashboard,
   Table2,
@@ -14,6 +14,7 @@ import {
 import { OptibarProvider, useOptibar, type TabKey } from './store'
 import { LocaleProvider, useLocale } from './lib/i18n'
 import { Wordmark, cx, Badge, Toaster } from './components/ui'
+import { WelcomeModal, DemoBadge, DemoFooter, isFirstVisit } from './components/Demo'
 import { Dashboard } from './screens/Dashboard'
 import { BbsReport } from './screens/BbsReport'
 import { SiteMobile } from './screens/SiteMobile'
@@ -157,13 +158,16 @@ function ProjectSwitcher() {
 
 function Shell() {
   const { config, tab, setTab, toasts, dismissToast } = useOptibar()
+  const [showIntro, setShowIntro] = useState(isFirstVisit)
 
   return (
-    <div className="min-h-screen bg-ink-950 bg-grid-faint [background-size:32px_32px]">
+    <div className="flex min-h-screen flex-col bg-ink-950 bg-grid-faint [background-size:32px_32px]">
+      <WelcomeModal open={showIntro} onClose={() => setShowIntro(false)} />
       <header className="sticky top-0 z-30 border-b border-white/[0.06] bg-ink-950/85 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-[1400px] items-center justify-between gap-3 px-5">
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <Wordmark />
+            <DemoBadge />
             <div className="hidden h-8 w-px bg-white/10 xl:block" />
             <div className="hidden flex-col xl:flex">
               <span className="max-w-[180px] truncate text-xs font-semibold text-ink-200">
@@ -201,7 +205,7 @@ function Shell() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1400px] px-5 py-6">
+      <main className="mx-auto w-full max-w-[1400px] flex-1 px-5 py-6">
         {tab === 'dashboard' && <Dashboard />}
         {tab === 'bbs' && <BbsReport />}
         {tab === 'mobile' && (
@@ -217,6 +221,7 @@ function Shell() {
         )}
       </main>
 
+      <DemoFooter onShowIntro={() => setShowIntro(true)} />
       <Toaster toasts={toasts} onDismiss={dismissToast} />
     </div>
   )

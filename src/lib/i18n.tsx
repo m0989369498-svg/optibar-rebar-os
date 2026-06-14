@@ -120,15 +120,27 @@ const HTML_LANG: Record<Locale, string> = {
   ja: 'ja',
 }
 
+/** 首訪：無存檔時依瀏覽器語言判定（國際 demo 友善）；非中日英訪客預設英文 */
+function detectLocale(): Locale {
+  try {
+    const saved = localStorage.getItem(LS_KEY) as Locale | null
+    if (saved && LOCALES.includes(saved)) return saved
+  } catch {
+    /* noop */
+  }
+  try {
+    const n = (navigator.language || '').toLowerCase()
+    if (n.startsWith('ja')) return 'ja'
+    if (n.startsWith('zh')) return /cn|hans|sg|hk|mo/.test(n) ? 'zh-CN' : 'zh-TW'
+    if (n.startsWith('en')) return 'en'
+    return 'en'
+  } catch {
+    return 'zh-TW'
+  }
+}
+
 export function LocaleProvider({ children }: { children: React.ReactNode }) {
-  const [locale, setLocale] = useState<Locale>(() => {
-    try {
-      const saved = localStorage.getItem(LS_KEY) as Locale | null
-      return saved && LOCALES.includes(saved) ? saved : 'zh-TW'
-    } catch {
-      return 'zh-TW'
-    }
-  })
+  const [locale, setLocale] = useState<Locale>(detectLocale)
 
   useEffect(() => {
     try {

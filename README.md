@@ -1,154 +1,247 @@
-# OptiBar 智鋼精算 — 互動原型 + 可用後端
+# OptiBar
 
-> 結合 AI 最佳化演算法與建築法規約束的「鋼筋 / 植筋精算與現場防呆系統」。
-> 高擬真互動原型，**前端關鍵功能皆可實際操作**，並附一個可選的後端服務提供「真實 AI 解析合約 PDF」與「資料持久化」。
+> **AI rebar & post-installed anchor estimating with on-site error-proofing.**
+> AI 鋼筋／植筋精算與現場防呆系統。
 
-營造科技 (ConTech) B2B。採「一數據、雙終端」架構：辦公室端用 AI 精算與規則引擎，現場端用零學習成本的彩色防呆圖面，解決缺工、圖面誤判與材料高耗損痛點。
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/m0989369498-svg/optibar-rebar-os/blob/main/LICENSE)
+[![Build](https://img.shields.io/github/actions/workflow/status/m0989369498-svg/optibar-rebar-os/ci.yml?branch=main)](https://github.com/m0989369498-svg/optibar-rebar-os/actions)
+[![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-5-646CFF?logo=vite&logoColor=white)](https://vitejs.dev/)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/m0989369498-svg/optibar-rebar-os/pulls)
 
----
+**🔗 Live Demo: https://m0989369498-svg.github.io/optibar-rebar-os/**
+&nbsp;&nbsp;_(Use the language switcher in the top-right corner to toggle 繁中 / 简中 / EN / 日本語.)_
 
-## 三大畫面
-
-| 畫面 | 角色 | 重點 |
-| :--- | :--- | :--- |
-| **辦公室控制台** (`Dashboard`) | 工程／估價 | KPI 總覽、動態合約設定、**上傳合約 PDF → AI 解析回填**、**雙軌碰筋損耗滑桿（即時連動藥劑量／成本）**、規則衝突檢測、**真實裁切最佳化 ROI（傳統 vs OptiBar 母材對比）**、匯出 BBS(xlsx)／報價單(csv)、匯入資料、儲存／載入 |
-| **BBS · QR 報表端** (`BbsReport`) | 加工廠 | 專業 Bar Bending Schedule 料單、彎鉤形狀圖示、樓層色碼、搜尋／樓層篩選、**匯入 CSV/Excel**、**匯出 CSV**、**列印料單**、**生成現場防水標籤（真實可掃 QR）→ 下載 PNG／列印** |
-| **現場師傅掃碼端** (`SiteMobile`) | 工地 | 手機滿版、零選單。**掃 QR 深連結直接聚焦該料項**。**鋼筋彩色裁切圖**（來自最佳化求解器、剩料黃色、135° 彎鉤紅圈防呆）＋ **化學植筋剖面圖**（鑽孔深度 / 鋼筋外露 / 本孔注膠 ml 大字） |
-
-三畫面共用同一份即時狀態 (`src/store.tsx`)：在控制台調整碰筋耗損率或匯入料單，BBS 與現場端、KPI、QR 標籤全部一起連動。
+OptiBar is a ConTech (construction technology) B2B tool built on a **"one dataset, two terminals"** architecture: the office side runs AI estimating and a rules engine, while the on-site side shows zero-learning-curve, color-coded error-proofing drawings. It tackles labor shortage, drawing misreads, and high material waste in rebar fabrication and chemical anchoring.
 
 ---
 
-## 哪些功能是「真的」？
+## ✨ Features
 
-| 功能 | 怎麼運作 | 需要後端？ |
-| :--- | :--- | :--- |
-| **合約規則驅動的裁切最佳化** | `optimizer.ts`：FFD 跨構件套裁＋**超長料自動拆段**（搭接加 nd 長度／≥門檻號數走續接器／禁接區避讓接點）＋kerf 切口＋12M/15M 混合母材；**拉滑桿 ROI/裁切圖即時重算**（Web Worker） | ❌ 純前端 |
-| **四語系切換 (繁中/简中/EN/日本語)** | zh-CN＝術語表＋OpenCC；EN/JA＝完整翻譯字典＋動態樣板規則（`lib/translations.ts`），零侵入觀察器全站套用，含瀏覽器標題 | ❌ 純前端 |
-| **工地進度閉環** | 現場端回報「完成本孔／本批裁切」→ 後端同步 → Dashboard 各樓層完工率（離線排隊 localStorage） | ✅（有 fallback）|
-| BBS 行內編輯／植筋管理／多專案切換 | 新增/編輯/刪除料項與植筋項，專案另存與切換 | 部分 ✅ |
-| **真實可掃 QR + 掃描深連結** | `qrcode` 產生真 QR，編碼 `?item=` 深連結；掃描即開現場端對應料項 | ❌ 純前端 |
-| 上傳合約 PDF → AI 解析 → **人工複核才套用（防幻覺）** | 後端 `unpdf` 抽文字 → LLM／關鍵字抽取，每欄附「原文佐證＋信心分數＋雙模型是否一致」→ 前端跳複核視窗，人勾選確認後才寫入 | ✅（離線時退回本地推估，仍需複核）|
-| 匯入資料（CSV / Excel）| SheetJS 解析 → 動態替換 BBS 料單，KPI/最佳化/QR 全連動 | ❌ 純前端 |
-| 匯出 BBS 料單（.xlsx）/ 報價單（.csv）| SheetJS / Blob 產生真實檔案下載 | ❌ 純前端 |
-| 列印料單 / 列印標籤 | 開乾淨列印版型 → `window.print()`（可另存 PDF）| ❌ 純前端 |
-| QR 標籤下載 PNG | 由資料生成純 SVG 標籤（含真 QR）→ 光柵化成 PNG | ❌ 純前端 |
-| 儲存 / 載入專案 | 後端檔案式持久化；後端離線時退回瀏覽器 `localStorage` | ✅（有 fallback）|
+| Feature | What it really does |
+| :--- | :--- |
+| **Contract-rule-driven 1D cutting optimization** | `optimizer.ts` runs first-fit-decreasing (FFD) bin packing that nests cuts **across structural members**, plus over-length-bar auto-splitting (adds `nd` lap length / switches to mechanical couplers at/above a bar-size threshold / dodges no-splice zones), kerf accounting, and **mixed 12M/15M stock** selection. Drag a slider and the ROI and cutting diagram **recompute live** (off the main thread, in a Web Worker). |
+| **Hallucination-resistant AI contract-PDF parsing** | Backend extracts text, then an LLM/keyword pass returns each field with **verbatim source evidence + a confidence score + dual-model cross-check**. Nothing is written automatically — a human-review modal shows the evidence and diff, and only checked-and-applied fields reach the config. |
+| **Real, scannable QR + scan deep-links** | Generates genuine scannable QR codes encoding an `?item=` deep link; scanning opens the matching line item directly on the on-site screen. |
+| **Four languages (繁中 / 简中 / EN / 日本語)** | zh-CN via a terminology table + OpenCC; EN/JA via a full translation dictionary with dynamic template rules, applied site-wide (including the browser title) through a non-invasive observer. |
+| **BBS inline editing / anchor management / multi-project** | Add, edit, and delete line items and post-installed-anchor items; save and switch between projects. |
+| **On-site progress feedback loop** | The site terminal reports "this hole / this batch done" → backend sync → per-floor completion rate on the Dashboard, with an offline queue in `localStorage`. |
+| **Offline-first, double-clickable single file** | `npm run build` inlines all JS/CSS into a single `dist/index.html` — copy it anywhere and double-click to present, no Node and no server required. |
 
-> 後端離線時（例如雙擊 `file://` 的單檔展示），上述「需要後端」的功能會自動退回本地模擬／localStorage，**整個 App 仍可完整操作**。
-
-### 防幻覺設計（AI 合約解析）
-
-LLM 解析可能產生幻覺，因此架構刻意把它框成「**AI 提案 → 人工複核 → 確認才套用**」：
-
-- **不自動寫入**：解析結果不會直接改規則，而是跳出「人工複核」視窗。
-- **原文佐證**：每個欄位顯示「來自合約的逐字原文」，工程師一眼對照。
-- **信心分數**：每欄 0–100%，低於 50% 標紅。
-- **雙模型交叉驗證**：設了兩把金鑰（或同模型跑兩次）時，不一致的欄位標「雙模型不一致」並壓低信心。
-- **與現值 diff**：標出 AI 改了什麼（如「5% → 4.5%」）。
-- **逐欄勾選**：只有勾選並按「套用」的欄位才寫入 config。
-- 決定材料/裁切的**最佳化引擎是確定性的**，吃的是「人工確認後」的規則 → 幻覺只可能出現在「人會看到並複核」的那一格，不會污染下游計算。
-
-> 其餘 optimizer / QR / 匯入匯出 為純演算法，**不含 LLM、無幻覺風險**，可重現可稽核。
+> The deterministic optimizer / QR / import-export pipelines contain **no LLM and carry no hallucination risk** — they are reproducible and auditable. The only place an AI guess can appear is a field a human will see and review before it is applied.
 
 ---
 
-## 技術棧
-
-**前端**：Vite 5 · React 18 · TypeScript 5 · Tailwind CSS 3 · lucide-react · SheetJS(xlsx) · qrcode。圖表 / 剖面圖 / 標籤皆為**手刻 SVG**，QR 為真實可掃碼。深色「工業科技 (PropTech)」設計系統。
-**核心演算法**：`src/lib/optimizer.ts` — 一維下料裝箱（FFD 跨構件套裁 + 12M/15M 母材最佳選擇），純前端即時求解，驅動真實 ROI 與現場裁切圖。
-**後端**（`server/`，可選）：Node + Express · multer · **unpdf**（當前 pdf.js，PDF 抽文字）· OpenAI 相容 LLM（DashScope 通義千問 / OpenAI）。每欄回傳原文佐證／信心／雙模型一致性供前端複核。
-
----
-
-## 快速開始
-
-### 前端
+## 🚀 Quick Start
 
 ```bash
-cd optibar
+# 1. Clone
+git clone https://github.com/m0989369498-svg/optibar-rebar-os.git
+cd optibar-rebar-os
+
+# 2. Install & run the frontend
 npm install
-npm run dev        # 開發伺服器 (http://localhost:5173)
-npm run build      # 產出單檔可攜版 → dist/index.html
-npm run preview    # 以 http 預覽 build 產物 (http://localhost:4173)
+npm run dev          # dev server → http://localhost:5173
+npm run build        # single portable file → dist/index.html
+npm test             # vitest — optimizer/calc unit tests (42 tests)
+```
+
+### Optional backend (real AI parsing + persistence)
+
+```bash
+cd server
+npm install
+npm start            # defaults to mock (no API key needed) → http://localhost:8787
+```
+
+To enable **real LLM** parsing, set one of these before `npm start`:
+
+```bash
+$env:DASHSCOPE_API_KEY="sk-..."   # Alibaba DashScope (Qwen, China-friendly)
+# or
+$env:OPENAI_API_KEY="sk-..."      # OpenAI
+```
+
+During development the frontend's `/api/*` calls are auto-proxied to `:8787` by Vite. Keys live in backend env vars only — never commit them.
+
+---
+
+## 🏗 Architecture
+
+**Frontend** — a pure client-side app: **Vite + React + TypeScript + Tailwind CSS** (with `lucide-react`, SheetJS/`xlsx`, `qrcode`, `opencc-js`). Charts, section diagrams, and labels are hand-drawn SVG; QR codes are genuinely scannable. Three screens (office Dashboard, BBS · QR report, on-site mobile) share one live state in `src/store.tsx`, so a tweak in one place ripples everywhere.
+
+**Backend** (`server/`, optional) — Node / Express using **unpdf** for PDF text extraction and an OpenAI-compatible LLM (DashScope Qwen / OpenAI). Returns source evidence, confidence, and dual-model agreement per field for human review.
+
+**Single-file mode** — `vite-plugin-singlefile` produces one self-contained `dist/index.html` (no CDN dependencies, system font stack) that runs offline by double-click.
+
+Key modules under `src/`:
+
+- `lib/optimizer.ts` — 1D cutting-stock bin packing → real ROI and cutting diagrams
+- `store.tsx` — shared cross-screen live state (BBS / contract / upload / persistence)
+- `i18n.tsx` + `lib/translations.ts` — four-language switching and dictionaries
+- `lib/qr.ts` — real scannable QR module + scan deep-link parsing
+
+---
+
+## ⚠️ Demo Note
+
+The GitHub Pages demo is **frontend-only**. In that mode:
+
+- **AI parsing** falls back to local estimation + mandatory human review (no real LLM).
+- **Storage** uses `localStorage` instead of the backend.
+- Everything else — cutting optimization, real QR, import/export, printing, four languages — is **fully functional**.
+
+For real AI parsing, run the optional backend yourself.
+
+> GitHub Pages (and Vercel / Netlify / Cloudflare Pages) can be slow or blocked in mainland China. For China-friendly hosting, deploy the single `dist/index.html` to **Tencent Cloud EdgeOne Pages** or a similar static host.
+
+---
+
+## 🧪 Tests
+
+```bash
+npm test         # vitest — 42 unit tests for the optimizer and calculations
 npm run typecheck
-npm test           # vitest — optimizer/calc 單元測試 (42 tests)
 ```
 
-### 後端（可選，啟用真實 AI 解析 + 持久化）
+The optimizer, derived-metric, and rule-conflict logic are covered by deterministic unit tests, so cutting plans and ROI numbers are reproducible.
+
+---
+
+## 🗺 Roadmap
+
+- **Scanned-PDF OCR** — handle image-based contract PDFs (e.g. via Tesseract) on top of the current text extraction.
+- **Per-bar mixed stock selection** — today each bar size picks a single stock length; allow each individual bar to choose 12M/15M to squeeze waste lower.
+- **Multi-tenant accounts + database** — replace the current single-machine file persistence with Postgres + authentication for multi-user collaboration.
+
+---
+
+## 📄 License
+
+[MIT](LICENSE) © 2026 OptiBar contributors
+
+---
+
+<details>
+<summary><b>繁體中文 (Traditional Chinese)</b></summary>
+
+<br>
+
+# OptiBar 智鋼精算
+
+> **AI 鋼筋／植筋精算與現場防呆系統。**
+> 結合 AI 最佳化演算法與建築法規約束，從辦公室精算到工地防呆一條龍。
+
+**🔗 線上展示：https://m0989369498-svg.github.io/optibar-rebar-os/**
+&nbsp;&nbsp;_(右上角語言切換可選 繁中 / 简中 / EN / 日本語。)_
+
+OptiBar 是營造科技 (ConTech) B2B 工具，採「**一數據、雙終端**」架構：辦公室端用 AI 精算與規則引擎，現場端用零學習成本的彩色防呆圖面，解決缺工、圖面誤判與材料高耗損的痛點。
+
+---
+
+## ✨ 功能特色
+
+| 功能 | 實際運作方式 |
+| :--- | :--- |
+| **合約規則驅動的一維下料裝箱最佳化** | `optimizer.ts` 以 FFD（first-fit-decreasing）裝箱**跨構件套裁**，並支援超長料自動拆段（搭接加 `nd` 長度／達門檻號數改走機械續接器／禁接區避讓接點）、kerf 切口計算與 **12M/15M 混合母材**選擇。拉滑桿時 ROI 與裁切圖**即時重算**（Web Worker，不卡主執行緒）。 |
+| **防幻覺 AI 合約 PDF 解析** | 後端抽取文字後，LLM／關鍵字流程為每個欄位附上**原文佐證＋信心分數＋雙模型交叉驗證**。**不自動寫入** —— 跳出人工複核視窗呈現佐證與 diff，只有勾選並套用的欄位才會進入 config。 |
+| **真實可掃 QR + 掃描深連結** | 產生真實可掃描的 QR，編碼 `?item=` 深連結；掃描即在現場端直接聚焦對應料項。 |
+| **四語系（繁中／简中／EN／日本語）** | zh-CN 走術語表＋OpenCC；EN/JA 走完整翻譯字典＋動態樣板規則，透過零侵入觀察器全站套用（含瀏覽器標題）。 |
+| **BBS 行內編輯／植筋管理／多專案** | 新增、編輯、刪除料項與植筋項；專案另存與切換。 |
+| **現場進度回報閉環** | 現場端回報「完成本孔／本批裁切」→ 後端同步 → Dashboard 顯示各樓層完工率，離線時於 `localStorage` 排隊。 |
+| **離線優先、單檔可雙擊** | `npm run build` 將 JS/CSS 全部內嵌成單一 `dist/index.html` —— 複製到任何電腦雙擊即展示，免 Node、免架站。 |
+
+> 確定性的 optimizer / QR / 匯入匯出流程**不含 LLM、無幻覺風險**，可重現、可稽核。AI 推估只可能出現在「人會看到並複核」的那一格，不會污染下游計算。
+
+---
+
+## 🚀 快速開始
 
 ```bash
-cd optibar/server
+# 1. Clone
+git clone https://github.com/m0989369498-svg/optibar-rebar-os.git
+cd optibar-rebar-os
+
+# 2. 安裝並啟動前端
 npm install
-npm start          # 預設 mock（免金鑰即可用），http://localhost:8787
+npm run dev          # 開發伺服器 → http://localhost:5173
+npm run build        # 單檔可攜版 → dist/index.html
+npm test             # vitest — optimizer/calc 單元測試（42 tests）
 ```
 
-啟用**真 AI 解析**：設環境變數後再 `npm start`（二選一）：
+### 可選後端（真實 AI 解析 + 持久化）
 
 ```bash
-# 阿里雲 DashScope（通義千問，大陸友善）
-$env:DASHSCOPE_API_KEY="sk-..."     # PowerShell
-# 或 OpenAI
-$env:OPENAI_API_KEY="sk-..."
+cd server
+npm install
+npm start            # 預設 mock（免金鑰即可用）→ http://localhost:8787
 ```
 
-開發時前端 `/api/*` 由 Vite proxy 自動轉到 `:8787`（見 `vite.config.ts`）。
-> ⚠️ 金鑰只放後端環境變數，**絕不寫進前端或 commit**。
+啟用**真 LLM** 解析，於 `npm start` 前設定其一：
 
-可用 `server/sample-contract.pdf` 測試「上傳合約 PDF」功能。
+```bash
+$env:DASHSCOPE_API_KEY="sk-..."   # 阿里雲 DashScope（通義千問，大陸友善）
+# 或
+$env:OPENAI_API_KEY="sk-..."      # OpenAI
+```
 
-### 拿去簡報（單檔可攜）
-
-`npm run build` 透過 `vite-plugin-singlefile` 把 JS/CSS 全部內嵌成**單一** `dist/index.html`（約 700 KB，含 SheetJS）。
-
-- **雙擊即開**：複製 `dist/index.html` 到任何電腦雙擊即展示，免 Node、免架站。
-- **完全自含、無 CDN 依賴**：系統字型堆疊 → 離線、大陸皆可用（無被牆的 Google Fonts 請求）。
-- 此單檔模式下「上傳合約」走本地模擬、「儲存」走 localStorage；其餘匯入／匯出／列印／QR 全部照常可用。
-- 嚴格瀏覽器策略：改用 `npx serve dist` 或 `python -m http.server -d dist`。
-
-## 給別臺電腦 / 公開上線
-
-- **同網段即時 demo**：`npm run dev -- --host`，他人開 `http://<你的區網IP>:5173`（首次需 Windows 防火牆放行 node）。
-- **公開網址（含大陸可訪問）**：`dist/index.html` 為單一靜態檔，可上傳任何靜態托管。
-  大陸可訪問且免備案推薦：**騰訊雲 EdgeOne Pages**、**阿里雲 OSS（香港區）**、**Zeabur**。
-  ⚠️ Vercel / Netlify / GitHub Pages / Cloudflare Pages 在大陸常被牆，不建議。綁自有網域指向大陸節點需 ICP 備案。
-  若要連後端 AI，需把後端也部署到可公開存取處，並在頁面注入 `window.OPTIBAR_API_BASE = "https://你的後端"`。
+開發時前端 `/api/*` 由 Vite proxy 自動轉到 `:8787`。金鑰只放後端環境變數，**絕不 commit**。
 
 ---
 
-## 專案結構
+## 🏗 架構
 
-```
-optibar/
-├─ index.html  vite.config.ts  tailwind.config.js
-├─ src/
-│  ├─ main.tsx  App.tsx        # 殼層 + 三頁籤 + 後端狀態徽章 + Toaster
-│  ├─ store.tsx                # 共用即時狀態：料單/合約/上傳/持久化/提示（跨畫面連動核心）
-│  ├─ types.ts                 # 領域型別（對應 PRD 3.1 / 3.2 Schema）
-│  ├─ data/mock.ts             # 示範專案合約 / BBS 料單 / 植筋 / 裁切計畫
-│  ├─ lib/
-│  │  ├─ optimizer.ts          # ★ 一維下料裝箱最佳化（傳統 vs OptiBar）→ 真實 ROI / 裁切圖
-│  │  ├─ qr.ts                 # 真實可掃 QR 模組 + 掃描深連結解析
-│  │  ├─ calc.ts               # 植筋藥劑衍生指標、規則衝突引擎
-│  │  ├─ constants.ts          # 單價、單位重、樓層色碼系統
-│  │  ├─ format.ts             # 數字 / 金額 / 單位格式化
-│  │  ├─ api.ts                # 後端 client（解析合約 / 持久化，含離線 fallback）
-│  │  └─ export.ts             # 匯出 CSV/Excel/報價單、列印、匯入解析、SVG 標籤→PNG
-│  ├─ components/ui.tsx        # 設計系統元件庫（Panel/Slider/StatTile/CompareBars/PseudoQR/PhoneFrame/Toaster…）
-│  └─ screens/                 # Dashboard.tsx / BbsReport.tsx / SiteMobile.tsx
-└─ server/                     # 可選後端：index.js（health / parse-contract / projects）
-   ├─ package.json  .env.example  README.md
-   └─ data/                    # 專案持久化 JSON（gitignored）
-```
+**前端** —— 純前端 App：**Vite + React + TypeScript + Tailwind CSS**（搭配 `lucide-react`、SheetJS/`xlsx`、`qrcode`、`opencc-js`）。圖表、剖面圖、標籤皆為手刻 SVG，QR 為真實可掃碼。三畫面（辦公室 Dashboard、BBS · QR 報表、現場手機端）共用 `src/store.tsx` 的同一份即時狀態，調一處全站連動。
+
+**後端**（`server/`，可選）—— Node / Express，使用 **unpdf** 抽取 PDF 文字，串接 OpenAI 相容 LLM（DashScope 通義千問 / OpenAI）。每欄回傳原文佐證、信心分數與雙模型一致性供前端複核。
+
+**單檔模式** —— `vite-plugin-singlefile` 產出完全自含的單一 `dist/index.html`（無 CDN 依賴、系統字型堆疊），離線雙擊即可運行。
+
+`src/` 重點模組：
+
+- `lib/optimizer.ts` —— 一維下料裝箱 → 真實 ROI 與裁切圖
+- `store.tsx` —— 跨畫面共用即時狀態（料單／合約／上傳／持久化）
+- `i18n.tsx` + `lib/translations.ts` —— 四語系切換與字典
+- `lib/qr.ts` —— 真實可掃 QR 模組 + 掃描深連結解析
 
 ---
 
-## 已完成 vs 後續
+## ⚠️ 展示說明
 
-**已是真功能**：裁切最佳化求解器（`optimizer.ts`，真實 ROI/裁切圖）、可掃 QR + 掃描深連結、合約 PDF→AI 解析、匯入/匯出/列印、儲存/載入。
+GitHub Pages 展示為**純前端**。在此模式下：
 
-**後續可深化（企業化階段）**：
-- **混合母材排料**：目前每號數選單一母材長度；可進一步允許「每支母材各自選 12M/15M」再壓低廢料。
-- **真實可掃描標籤的部署 URL**：QR 編碼當前頁面位置；部署後即為公開可掃網址（現場手機掃描直接開料項）。
-- **AI 解析強化**：加掃描圖檔 PDF 的 OCR（需 tesseract 等原生依賴）、抽取信心分數、人工校正流程。
-- **多人協作 / 帳號 / 資料庫**：`server/` 目前為單機檔案式持久化，可換 Postgres + 認證做多租戶。
+- **AI 解析**退回本地推估 + 強制人工複核（無真 LLM）。
+- **儲存**改走 `localStorage`，不連後端。
+- 其餘 —— 裁切最佳化、真實 QR、匯入匯出、列印、四語系 —— **全功能可用**。
+
+要真 AI 解析，請自行啟動可選後端。
+
+> GitHub Pages（及 Vercel / Netlify / Cloudflare Pages）在大陸常較慢或被牆。大陸友善托管建議把單檔 `dist/index.html` 部署到**騰訊雲 EdgeOne Pages** 等靜態主機。
+
+---
+
+## 🧪 測試
+
+```bash
+npm test         # vitest —— optimizer 與計算的 42 個單元測試
+npm run typecheck
+```
+
+optimizer、衍生指標與規則衝突邏輯皆有確定性單元測試覆蓋，裁切計畫與 ROI 數字可重現。
+
+---
+
+## 🗺 後續規劃
+
+- **掃描 PDF OCR** —— 在現有文字抽取之上，處理影像式合約 PDF（如以 Tesseract）。
+- **混合母材逐支選** —— 目前每號數選單一母材長度；可進一步允許每支母材各自選 12M/15M 以再壓低廢料。
+- **多租戶帳號 + 資料庫** —— 將目前單機檔案式持久化換成 Postgres + 認證，支援多人協作。
+
+---
+
+## 📄 授權
+
+[MIT](LICENSE) © 2026 OptiBar contributors
+
+</details>
