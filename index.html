@@ -12,6 +12,23 @@
       不載入 Google Fonts：fonts.googleapis.com 在大陸被牆，會拖慢首屏。
       改用系統字型堆疊 (見 tailwind.config.js / index.css)，單檔完全自含、離線與大陸皆可用。
     -->
+
+    <!--
+      社群分享卡 (Open Graph / Twitter)。圖片走 raw.githubusercontent 絕對網址，
+      單檔 dist 被複製到任何地方或以 file:// 開啟時仍能被平台抓到。
+    -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="OptiBar 智鋼精算 — 鋼筋下料最佳化 + 工地防呆閉環" />
+    <meta
+      property="og:description"
+      content="合約規則驅動的鋼筋一維下料最佳化，裁切圖以 QR 直送工地師傅手機。開源 MIT，單檔離線可跑。"
+    />
+    <meta
+      property="og:image"
+      content="https://raw.githubusercontent.com/m0989369498-svg/optibar-rebar-os/main/docs/og-card.png"
+    />
+    <meta property="og:url" content="https://m0989369498-svg.github.io/optibar-rebar-os/" />
+    <meta name="twitter:card" content="summary_large_image" />
   </head>
   <body>
     <div id="root"></div>
